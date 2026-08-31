@@ -1,0 +1,487 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>カルドセプトビギンズ 領地・連鎖シミュレーター</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- FontAwesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['"Noto Sans JP"', 'sans-serif'],
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* 属性別背景色（淡い色）とテキスト */
+        .bg-fire { background-color: #fee2e2; color: #991b1b; border-color: #fca5a5; } /* 火: 赤系 */
+        .bg-water { background-color: #dbeafe; color: #1e40af; border-color: #93c5fd; } /* 水: 青系 */
+        .bg-earth { background-color: #dcfce7; color: #166534; border-color: #86efac; } /* 地: 緑系 */
+        .bg-wind { background-color: #fef9c3; color: #854d0e; border-color: #fde047; } /* 風: 黄系 */
+        .bg-multi { background-color: #f3e8ff; color: #6b21a8; border-color: #d8b4fe; } /* 複: 紫系 */
+        .bg-none { background-color: #1e293b; color: #64748b; border-color: #334155; } /* 空: ダーク */
+
+        /* 8000G達成の強力な発光エフェクト（領地価値のみで達成） */
+        @keyframes golden-glow {
+            0%, 100% {
+                box-shadow: 0 0 15px #f59e0b, 0 0 30px #fbbf24, inset 0 0 15px #f59e0b;
+                border-color: #fbbf24;
+            }
+            50% {
+                box-shadow: 0 0 25px #f59e0b, 0 0 50px #f59e0b, inset 0 0 25px #fbbf24;
+                border-color: #fef08a;
+            }
+        }
+        .glow-target-strong {
+            animation: golden-glow 2s infinite ease-in-out;
+            background: linear-gradient(135deg, rgba(245, 158, 11, 0.25), rgba(251, 191, 36, 0.1));
+        }
+
+        /* 8000G達成の淡い発光エフェクト（周回ボーナス込みで達成） */
+        .glow-target-soft {
+            box-shadow: 0 0 12px rgba(253, 224, 71, 0.6), inset 0 0 8px rgba(253, 224, 71, 0.3);
+            border-color: #fde047 !important;
+            background: linear-gradient(135deg, rgba(254, 240, 138, 0.15), rgba(234, 179, 8, 0.05));
+        }
+
+        /* 羊皮紙風テーブル背景のアクセント */
+        .parchment-card {
+            background-color: #0f172a;
+            border: 1px solid #334155;
+        }
+
+        /* 入力インプットのスタイル調整 */
+        input::-webkit-outer-spin-button,
+        input::-webkit-inner-spin-button {
+            -webkit-appearance: none;
+            margin: 0;
+        }
+        input[type=number] {
+            -moz-appearance: textfield;
+        }
+    </style>
+</head>
+<body class="bg-slate-950 text-slate-100 font-sans min-h-screen p-2 sm:p-4 flex justify-center">
+
+    <!-- ゲーム画面横に配置できる縦長コンテナ (最大幅 md = 448px) -->
+    <div class="w-full max-w-md space-y-3">
+
+        <!-- コンパクトヘッダー -->
+        <header class="bg-slate-900 border border-slate-800 rounded-xl p-3 flex justify-between items-center shadow-lg">
+            <div>
+        <!-- 設定パネル（対戦人数・公式） -->
+        <div class="bg-slate-900 border border-slate-800 rounded-xl p-3 space-y-2 text-xs">
+            <div class="flex items-center justify-between">
+                <div class="flex items-center space-x-1.5">
+                    <label for="player-count" class="text-slate-300 font-bold text-xs flex items-center gap-1">
+                        <i class="fa-solid fa-users text-amber-400"></i> 対戦人数:
+                    </label>
+                    <select id="player-count" onchange="updatePlayerCount()" class="bg-slate-800 border border-slate-700 text-amber-300 font-bold rounded px-2 py-1 focus:outline-none text-xs">
+                        <option value="2">2人</option>
+                        <option value="3">3人</option>
+                        <option value="4" selected>4人</option>
+                    </select>
+                </div>
+                <div class="text-[10px] text-slate-400 bg-slate-950/60 px-2 py-1 rounded border border-slate-800/80 font-mono">
+                    ボーナス: (n + 1) × 100 + 領地数 × 80
+                </div>
+            </div>
+        </div>
+
+        <!-- 仕様・入力凡例 -->
+        <div class="bg-slate-900/60 border border-slate-800 rounded-lg p-2 text-[10px] text-slate-400 flex flex-wrap justify-between gap-1">
+            <div><strong class="text-slate-300">2桁入力:</strong> [10火/20水/30地/40風/50複] + [01~05LV]</div>
+            <div><strong class="text-amber-400">目標:</strong> 8000G発光</div>
+        </div>
+
+        <!-- メイン縦長スコアボード -->
+        <div class="parchment-card rounded-xl p-2 sm:p-3 shadow-2xl space-y-2 overflow-x-auto">
+            <table class="w-full text-center border-collapse">
+                <thead>
+                    <tr class="border-b border-slate-800 text-xs">
+                        <th class="py-1.5 px-1 text-left text-slate-400 font-normal min-w-[75px]">項目 / 領地</th>
+                        <th id="th-p1" class="py-1.5 px-0.5 font-bold text-slate-200">1P</th>
+                        <th id="th-p2" class="py-1.5 px-0.5 font-bold text-slate-200">2P</th>
+                        <th id="th-p3" class="py-1.5 px-0.5 font-bold text-slate-200">3P</th>
+                        <th id="th-p4" class="py-1.5 px-0.5 font-bold text-slate-200">4P</th>
+                    </tr>
+                </thead>
+                <tbody class="text-xs divide-y divide-slate-800/60">
+
+                    <!-- 各属性の領地所持数内訳 -->
+                    <tr class="bg-slate-950/40 text-[11px]">
+                        <td class="py-1 px-1 text-left text-red-400 font-semibold"><span class="inline-block w-2.5 h-2.5 rounded-full bg-red-500 mr-1"></span>火</td>
+                        <td id="count-10-p0" class="py-1 font-mono text-slate-300">0</td>
+                        <td id="count-10-p1" class="py-1 font-mono text-slate-300">0</td>
+                        <td id="count-10-p2" class="py-1 font-mono text-slate-300">0</td>
+                        <td id="count-10-p3" class="py-1 font-mono text-slate-300">0</td>
+                    </tr>
+                    <tr class="bg-slate-950/40 text-[11px]">
+                        <td class="py-1 px-1 text-left text-blue-400 font-semibold"><span class="inline-block w-2.5 h-2.5 rounded-full bg-blue-500 mr-1"></span>水</td>
+                        <td id="count-20-p0" class="py-1 font-mono text-slate-300">0</td>
+                        <td id="count-20-p1" class="py-1 font-mono text-slate-300">0</td>
+                        <td id="count-20-p2" class="py-1 font-mono text-slate-300">0</td>
+                        <td id="count-20-p3" class="py-1 font-mono text-slate-300">0</td>
+                    </tr>
+                    <tr class="bg-slate-950/40 text-[11px]">
+                        <td class="py-1 px-1 text-left text-green-400 font-semibold"><span class="inline-block w-2.5 h-2.5 rounded-full bg-green-500 mr-1"></span>地</td>
+                        <td id="count-30-p0" class="py-1 font-mono text-slate-300">0</td>
+                        <td id="count-30-p1" class="py-1 font-mono text-slate-300">0</td>
+                        <td id="count-30-p2" class="py-1 font-mono text-slate-300">0</td>
+                        <td id="count-30-p3" class="py-1 font-mono text-slate-300">0</td>
+                    </tr>
+                    <tr class="bg-slate-950/40 text-[11px]">
+                        <td class="py-1 px-1 text-left text-yellow-400 font-semibold"><span class="inline-block w-2.5 h-2.5 rounded-full bg-yellow-500 mr-1"></span>風</td>
+                        <td id="count-40-p0" class="py-1 font-mono text-slate-300">0</td>
+                        <td id="count-40-p1" class="py-1 font-mono text-slate-300">0</td>
+                        <td id="count-40-p2" class="py-1 font-mono text-slate-300">0</td>
+                        <td id="count-40-p3" class="py-1 font-mono text-slate-300">0</td>
+                    </tr>
+                    <tr class="bg-slate-950/40 text-[11px]">
+                        <td class="py-1 px-1 text-left text-purple-400 font-semibold"><span class="inline-block w-2.5 h-2.5 rounded-full bg-purple-500 mr-1"></span>複</td>
+                        <td id="count-50-p0" class="py-1 font-mono text-slate-300">0</td>
+                        <td id="count-50-p1" class="py-1 font-mono text-slate-300">0</td>
+                        <td id="count-50-p2" class="py-1 font-mono text-slate-300">0</td>
+                        <td id="count-50-p3" class="py-1 font-mono text-slate-300">0</td>
+                    </tr>
+                    <tr class="bg-slate-900/90 font-bold border-t border-b border-slate-700">
+                        <td class="py-1.5 px-1 text-left text-slate-300">合計領地数</td>
+                        <td id="total-lands-p0" class="py-1.5 font-mono text-indigo-300">0</td>
+                        <td id="total-lands-p1" class="py-1.5 font-mono text-indigo-300">0</td>
+                        <td id="total-lands-p2" class="py-1.5 font-mono text-indigo-300">0</td>
+                        <td id="total-lands-p3" class="py-1.5 font-mono text-indigo-300">0</td>
+                    </tr>
+
+                    <!-- 各プレイヤーごとの周回数 (n) 入力行（周回ボーナスの真上に移動） -->
+                    <tr class="bg-amber-950/30 text-[11px] font-semibold">
+                        <td class="py-1.5 px-1 text-left text-amber-300">
+                            <i class="fa-solid fa-flag-checkered mr-1"></i>周回数 (n)
+                        </td>
+                        <td id="lap-cell-p0" class="py-1.5 px-0.5">
+                            <input type="number" id="lap-p0" value="1" min="0" max="99" onchange="updateAllCalculations()" oninput="updateAllCalculations()" onfocus="this.select()" class="w-10 bg-slate-950 border border-amber-500/60 text-amber-300 font-bold font-mono text-center rounded py-0.5 text-xs focus:ring-1 focus:ring-amber-400 outline-none">
+                        </td>
+                        <td id="lap-cell-p1" class="py-1.5 px-0.5">
+                            <input type="number" id="lap-p1" value="1" min="0" max="99" onchange="updateAllCalculations()" oninput="updateAllCalculations()" onfocus="this.select()" class="w-10 bg-slate-950 border border-amber-500/60 text-amber-300 font-bold font-mono text-center rounded py-0.5 text-xs focus:ring-1 focus:ring-amber-400 outline-none">
+                        </td>
+                        <td id="lap-cell-p2" class="py-1.5 px-0.5">
+                            <input type="number" id="lap-p2" value="1" min="0" max="99" onchange="updateAllCalculations()" oninput="updateAllCalculations()" onfocus="this.select()" class="w-10 bg-slate-950 border border-amber-500/60 text-amber-300 font-bold font-mono text-center rounded py-0.5 text-xs focus:ring-1 focus:ring-amber-400 outline-none">
+                        </td>
+                        <td id="lap-cell-p3" class="py-1.5 px-0.5">
+                            <input type="number" id="lap-p3" value="1" min="0" max="99" onchange="updateAllCalculations()" oninput="updateAllCalculations()" onfocus="this.select()" class="w-10 bg-slate-950 border border-amber-500/60 text-amber-300 font-bold font-mono text-center rounded py-0.5 text-xs focus:ring-1 focus:ring-amber-400 outline-none">
+                        </td>
+                    </tr>
+
+                    <!-- 周回ボーナス額行 -->
+                    <tr class="bg-amber-950/20 text-[11px]">
+                        <td class="py-1.5 px-1 text-left text-amber-300 font-semibold">周回ボーナス</td>
+                        <td id="lap-bonus-p0" class="py-1.5 font-mono text-amber-400 font-bold">0 G</td>
+                        <td id="lap-bonus-p1" class="py-1.5 font-mono text-amber-400 font-bold">0 G</td>
+                        <td id="lap-bonus-p2" class="py-1.5 font-mono text-amber-400 font-bold">0 G</td>
+                        <td id="lap-bonus-p3" class="py-1.5 font-mono text-amber-400 font-bold">0 G</td>
+                    </tr>
+
+                    <!-- 領地 1～8 (入力 ＆ 表示セル) -->
+                    <tbody id="land-rows-body" class="divide-y divide-slate-800/60">
+                        <!-- 動的生成 -->
+                    </tbody>
+
+                    <!-- 表記変更: 領地総価値 -> 領地魔力 -->
+                    <tr class="bg-slate-900 border-t-2 border-slate-700 font-bold">
+                        <td class="py-2.5 px-1 text-left text-slate-200">
+                            <div>領地魔力</div>
+                            <div class="text-[9px] font-normal text-slate-400">（連鎖適用）</div>
+                        </td>
+                        <td id="land-val-cell-p0" class="py-2.5 px-0.5 transition-all rounded-lg">
+                            <div id="land-val-p0" class="font-mono text-sm text-amber-300 font-black">0</div>
+                            <div class="text-[9px] font-normal text-slate-400">G</div>
+                        </td>
+                        <td id="land-val-cell-p1" class="py-2.5 px-0.5 transition-all rounded-lg">
+                            <div id="land-val-p1" class="font-mono text-sm text-amber-300 font-black">0</div>
+                            <div class="text-[9px] font-normal text-slate-400">G</div>
+                        </td>
+                        <td id="land-val-cell-p2" class="py-2.5 px-0.5 transition-all rounded-lg">
+                            <div id="land-val-p2" class="font-mono text-sm text-amber-300 font-black">0</div>
+                            <div class="text-[9px] font-normal text-slate-400">G</div>
+                        </td>
+                        <td id="land-val-cell-p3" class="py-2.5 px-0.5 transition-all rounded-lg">
+                            <div id="land-val-p3" class="font-mono text-sm text-amber-300 font-black">0</div>
+                            <div class="text-[9px] font-normal text-slate-400">G</div>
+                        </td>
+                    </tr>
+
+                    <!-- 表記変更: 総魔力 -> ＋周回ボーナス -->
+                    <tr class="bg-slate-900 border-t border-slate-800 font-black">
+                        <td class="py-2.5 px-1 text-left text-amber-400">
+                            <div>＋周回ボーナス</div>
+                            <div class="text-[9px] font-normal text-amber-500/80">（合計総量）</div>
+                        </td>
+                        <td id="total-val-cell-p0" class="py-2.5 px-0.5 transition-all rounded-lg">
+                            <div id="total-val-p0" class="font-mono text-base text-amber-300 font-black">0</div>
+                            <div class="text-[9px] font-normal text-slate-400">G</div>
+                        </td>
+                        <td id="total-val-cell-p1" class="py-2.5 px-0.5 transition-all rounded-lg">
+                            <div id="total-val-p1" class="font-mono text-base text-amber-300 font-black">0</div>
+                            <div class="text-[9px] font-normal text-slate-400">G</div>
+                        </td>
+                        <td id="total-val-cell-p2" class="py-2.5 px-0.5 transition-all rounded-lg">
+                            <div id="total-val-p2" class="font-mono text-base text-amber-300 font-black">0</div>
+                            <div class="text-[9px] font-normal text-slate-400">G</div>
+                        </td>
+                        <td id="total-val-cell-p3" class="py-2.5 px-0.5 transition-all rounded-lg">
+                            <div id="total-val-p3" class="font-mono text-base text-amber-300 font-black">0</div>
+                            <div class="text-[9px] font-normal text-slate-400">G</div>
+                        </td>
+                    </tr>
+
+                </tbody>
+            </table>
+        </div>
+
+        <!-- 凡例エフェクトの説明 -->
+        <div class="bg-slate-900 border border-slate-800 rounded-xl p-2.5 text-[10px] space-y-1">
+            <div class="font-bold text-slate-300 mb-1">目標達成 (8000G) 発光表示の仕様:</div>
+            <div class="flex items-center gap-2">
+                <span class="w-3 h-3 rounded bg-amber-500 shadow-md shadow-amber-500/80 inline-block"></span>
+                <span class="text-slate-300"><strong class="text-amber-300">強発光:</strong> 「領地魔力」のみで8000G達成</span>
+            </div>
+            <div class="flex items-center gap-2">
+                <span class="w-3 h-3 rounded border border-yellow-300 bg-yellow-300/20 inline-block"></span>
+                <span class="text-slate-300"><strong class="text-yellow-200">淡発光:</strong> 「＋周回ボーナス」込みで8000G達成</span>
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        // 定数定義
+        const LAND_BASE_VALUES = { 1: 100, 2: 200, 3: 400, 4: 800, 5: 1600 };
+        const LAND_COUNT_PER_PLAYER = 8;
+        const TARGET_GOAL = 8000;
+
+        let playersCount = 4;
+
+        // playerData[playerIndex][landIndex] = 2桁コード文字列
+        let playerData = [
+            Array(8).fill('00'),
+            Array(8).fill('00'),
+            Array(8).fill('00'),
+            Array(8).fill('00')
+        ];
+
+        // 初期デモデータ設定
+        function loadDemoData() {
+            playerData[0] = ['25', '24', '23', '22', '21', '00', '00', '00']; 
+            playerData[1] = ['14', '14', '14', '14', '52', '00', '00', '00'];
+            playerData[2] = ['33', '32', '31', '00', '00', '00', '00', '00'];
+            playerData[3] = ['42', '41', '00', '00', '00', '00', '00', '00'];
+        }
+
+        // 2桁コードの解析
+        function parseLandCode(codeStr) {
+            if (!codeStr) return { element: 0, level: 0, valid: false };
+            const cleanStr = codeStr.trim().padStart(2, '0');
+            const num = parseInt(cleanStr, 10);
+            if (isNaN(num) || num <= 0) return { element: 0, level: 0, valid: false };
+
+            const elem = Math.floor(num / 10) * 10;
+            const lvl = num % 10;
+
+            if ([10, 20, 30, 40, 50].includes(elem) && lvl >= 1 && lvl <= 5) {
+                return { element: elem, level: lvl, valid: true };
+            }
+            return { element: 0, level: 0, valid: false };
+        }
+
+        // 連鎖倍率の取得（2連1.5x, 3連2.0x, 4連2.5x, 5連~3.0x、複属性50は常に1.0x）
+        function getChainMultiplier(element, count) {
+            if (element === 50 || count <= 1) return 1.0;
+            if (count === 2) return 1.5;
+            if (count === 3) return 2.0;
+            if (count === 4) return 2.5;
+            if (count >= 5) return 3.0;
+            return 1.0;
+        }
+
+        // 領地1〜8のテーブル行を生成
+        function generateLandRows() {
+            const tbody = document.getElementById('land-rows-body');
+            tbody.innerHTML = '';
+
+            for (let l = 0; l < LAND_COUNT_PER_PLAYER; l++) {
+                let rowHtml = `
+                    <tr>
+                        <td class="py-1 px-1 text-left text-slate-400 font-mono text-[11px]">領地 ${l + 1}</td>
+                `;
+
+                for (let p = 0; p < 4; p++) {
+                    rowHtml += `
+                        <td class="py-1 px-0.5">
+                            <input 
+                                type="text" 
+                                id="input-p${p}-l${l}"
+                                maxlength="2"
+                                placeholder="00"
+                                oninput="onLandInput(${p}, ${l}, this.value)"
+                                onfocus="this.select()"
+                                class="w-10 h-9 text-center font-bold text-sm rounded-lg border transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-amber-400 shadow-sm"
+                            />
+                        </td>
+                    `;
+                }
+
+                rowHtml += `</tr>`;
+                tbody.innerHTML += rowHtml;
+            }
+        }
+
+        // 全計算とUI表示の更新
+        function updateAllCalculations() {
+            for (let p = 0; p < 4; p++) {
+                // 各プレイヤーごとの周回数入力値を取得
+                const lapInputEl = document.getElementById(`lap-p${p}`);
+                const lapVal = lapInputEl ? parseInt(lapInputEl.value, 10) : 1;
+                const lapN = isNaN(lapVal) || lapVal < 0 ? 0 : lapVal;
+
+                // 1. 各属性の領地数をカウント
+                const counts = { 10: 0, 20: 0, 30: 0, 40: 0, 50: 0 };
+                let totalOwnedLands = 0;
+                let playerLandTotalValue = 0;
+
+                // 各セルデザイン更新 & 領地カウント
+                for (let l = 0; l < LAND_COUNT_PER_PLAYER; l++) {
+                    const code = playerData[p][l];
+                    const parsed = parseLandCode(code);
+                    const inputEl = document.getElementById(`input-p${p}-l${l}`);
+
+                    if (inputEl) {
+                        inputEl.className = 'w-10 h-9 text-center font-bold text-sm rounded-lg border transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-amber-400 shadow-sm ';
+
+                        if (parsed.valid && parsed.level > 0) {
+                            counts[parsed.element]++;
+                            totalOwnedLands++;
+                            
+                            if (parsed.element === 10) inputEl.className += 'bg-fire ';
+                            else if (parsed.element === 20) inputEl.className += 'bg-water ';
+                            else if (parsed.element === 30) inputEl.className += 'bg-earth ';
+                            else if (parsed.element === 40) inputEl.className += 'bg-wind ';
+                            else if (parsed.element === 50) inputEl.className += 'bg-multi ';
+
+                            inputEl.value = code;
+                        } else {
+                            inputEl.className += 'bg-none ';
+                            inputEl.value = code === '00' ? '' : code;
+                        }
+                    }
+                }
+
+                // 2. 領地魔力の計算（連鎖適用）
+                for (let l = 0; l < LAND_COUNT_PER_PLAYER; l++) {
+                    const parsed = parseLandCode(playerData[p][l]);
+                    if (parsed.valid && parsed.level > 0) {
+                        const base = LAND_BASE_VALUES[parsed.level];
+                        const mult = getChainMultiplier(parsed.element, counts[parsed.element]);
+                        playerLandTotalValue += Math.floor(base * mult);
+                    }
+                }
+
+                // 3. 各プレイヤー個別の周回ボーナス計算: (n + 1) * 100 + 領地数 * 80
+                const lapBonus = (lapN + 1) * 100 + (totalOwnedLands * 80);
+                const totalMagicValue = playerLandTotalValue + lapBonus;
+
+                // 4. DOM表示更新
+                document.getElementById(`count-10-p${p}`).textContent = counts[10];
+                document.getElementById(`count-20-p${p}`).textContent = counts[20];
+                document.getElementById(`count-30-p${p}`).textContent = counts[30];
+                document.getElementById(`count-40-p${p}`).textContent = counts[40];
+                document.getElementById(`count-50-p${p}`).textContent = counts[50];
+                document.getElementById(`total-lands-p${p}`).textContent = totalOwnedLands;
+                
+                document.getElementById(`lap-bonus-p${p}`).textContent = `${lapBonus.toLocaleString()} G`;
+                document.getElementById(`land-val-p${p}`).textContent = playerLandTotalValue.toLocaleString();
+                document.getElementById(`total-val-p${p}`).textContent = totalMagicValue.toLocaleString();
+
+                // 5. 8000G発光ロジックの判定と適用
+                const landCell = document.getElementById(`land-val-cell-p${p}`);
+                const totalCell = document.getElementById(`total-val-cell-p${p}`);
+
+                landCell.classList.remove('glow-target-strong', 'glow-target-soft');
+                totalCell.classList.remove('glow-target-strong', 'glow-target-soft');
+
+                if (playerLandTotalValue >= TARGET_GOAL) {
+                    // 領地魔力のみで8000G達成 -> 強発光
+                    landCell.classList.add('glow-target-strong');
+                    totalCell.classList.add('glow-target-strong');
+                } else if (totalMagicValue >= TARGET_GOAL) {
+                    // ＋周回ボーナス込みで8000G達成 -> 淡発光
+                    totalCell.classList.add('glow-target-soft');
+                }
+            }
+
+            // 非表示プレイヤー列のコントロール
+            for (let p = 0; p < 4; p++) {
+                const isVisible = p < playersCount;
+                const th = document.getElementById(`th-p${p+1}`);
+                if (th) th.style.display = isVisible ? '' : 'none';
+
+                const lapCell = document.getElementById(`lap-cell-p${p}`);
+                if (lapCell) lapCell.style.display = isVisible ? '' : 'none';
+
+                const ids = [
+                    `count-10-p${p}`, `count-20-p${p}`, `count-30-p${p}`, `count-40-p${p}`, `count-50-p${p}`,
+                    `total-lands-p${p}`, `lap-bonus-p${p}`, `land-val-cell-p${p}`, `total-val-cell-p${p}`
+                ];
+                ids.forEach(id => {
+                    const el = document.getElementById(id);
+                    if (el) el.style.display = isVisible ? '' : 'none';
+                });
+
+                for (let l = 0; l < LAND_COUNT_PER_PLAYER; l++) {
+                    const inputEl = document.getElementById(`input-p${p}-l${l}`);
+                    if (inputEl && inputEl.parentElement) {
+                        inputEl.parentElement.style.display = isVisible ? '' : 'none';
+                    }
+                }
+            }
+        }
+
+        // 入力時の処理ハンドラー
+        function onLandInput(playerIndex, landIndex, val) {
+            let cleanVal = val.trim();
+            playerData[playerIndex][landIndex] = cleanVal;
+            updateAllCalculations();
+        }
+
+        // 対戦人数の切り替え
+        function updatePlayerCount() {
+            playersCount = parseInt(document.getElementById('player-count').value, 10);
+            updateAllCalculations();
+        }
+
+        // 全リセット
+        function resetAllData() {
+            for (let p = 0; p < 4; p++) {
+                playerData[p] = Array(8).fill('00');
+                const lapInput = document.getElementById(`lap-p${p}`);
+                if (lapInput) lapInput.value = '1';
+            }
+            updateAllCalculations();
+        }
+
+        // アプリ起動時初期化
+        window.onload = function () {
+            generateLandRows();
+            loadDemoData();
+            updateAllCalculations();
+        };
+    </script>
+</body>
+</html>
